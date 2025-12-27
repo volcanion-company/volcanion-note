@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import {
   Box,
   Paper,
@@ -25,9 +25,8 @@ import FormatListBulletedIcon from '@mui/icons-material/FormatListBulleted';
 import ImageIcon from '@mui/icons-material/Image';
 import SaveIcon from '@mui/icons-material/Save';
 import { MarkdownEditor } from './MarkdownEditor';
-import { MarkdownPreview } from './MarkdownPreview';
-import { useEditorStore } from '@/lib/stores/useEditorStore';
-import type { EditorMode } from '@/lib/types';
+import { useEditorStore } from '@/lib/stores/editor.store';
+import type { EditorMode } from '@/lib/types/editor';
 
 interface NoteEditorProps {
   initialContent?: string;
@@ -41,33 +40,45 @@ export function NoteEditor({
   autoSave = true 
 }: NoteEditorProps) {
   const theme = useTheme();
-  const { content, mode, isDirty, wordCount, setContent, setMode, setLastSaved } = useEditorStore();
-  const [localContent, setLocalContent] = useState(initialContent);
+  const { 
+    content, 
+    mode, 
+    hasUnsavedChanges,
+    setCurrentNote,
+    setContent,
+    setMode, 
+    setSaveStatus,
+    setHasUnsavedChanges,
+    insertAtCursor 
+  } = useEditorStore();
 
-  // Initialize content
+  // Detect OS for keyboard shortcuts display
+  const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPod|iPad/i.test(navigator.userAgent);
+  const modKey = isMac ? 'Cmd' : 'Ctrl';
+
+  // Calculate word count
+  const wordCount = content.trim().split(/\s+/).filter(Boolean).length;
+
+  // Initialize content from props - use setCurrentNote to avoid triggering unsaved state
   useEffect(() => {
-    setContent(initialContent);
-    setLocalContent(initialContent);
-  }, [initialContent, setContent]);
+    // setCurrentNote properly initializes without marking as unsaved
+    setCurrentNote(null, initialContent);
+  }, [initialContent, setCurrentNote]);
 
   // Auto-save functionality
   useEffect(() => {
-    if (!autoSave || !isDirty) return;
+    if (!autoSave || !hasUnsavedChanges) return;
 
     const timer = setTimeout(() => {
       if (onSave) {
         onSave(content);
-        setLastSaved(new Date());
+        setSaveStatus('saved');
+        setHasUnsavedChanges(false);
       }
     }, 2000); // Auto-save after 2 seconds of inactivity
 
     return () => clearTimeout(timer);
-  }, [content, isDirty, autoSave, onSave, setLastSaved]);
-
-  const handleContentChange = (newContent: string) => {
-    setLocalContent(newContent);
-    setContent(newContent);
-  };
+  }, [content, hasUnsavedChanges, autoSave, onSave, setSaveStatus, setHasUnsavedChanges]);
 
   const handleModeChange = (_event: React.MouseEvent<HTMLElement>, newMode: EditorMode | null) => {
     if (newMode !== null) {
@@ -78,14 +89,14 @@ export function NoteEditor({
   const handleManualSave = () => {
     if (onSave) {
       onSave(content);
-      setLastSaved(new Date());
+      setSaveStatus('saved');
+      setHasUnsavedChanges(false);
     }
   };
 
-  // Markdown formatting helpers
-  const insertMarkdown = (before: string, after: string = '') => {
-    const newContent = localContent + before + after;
-    handleContentChange(newContent);
+  // Markdown formatting helpers - insert at cursor with proper positioning
+  const insertMarkdown = (before: string, after: string = '', cursorOffset?: number) => {
+    insertAtCursor(before, after, cursorOffset);
   };
 
   return (
@@ -127,23 +138,23 @@ export function NoteEditor({
           <Divider orientation="vertical" flexItem sx={{ mx: 1 }} />
 
           {/* Formatting Buttons */}
-          <Tooltip title="Bold (Ctrl+B)">
-            <IconButton size="small" onClick={() => insertMarkdown('**', '**')}>
+          <Tooltip title={`Bold (${modKey}+B)`}>
+            <IconButton size="small" onClick={() => insertMarkdown('**', '**', 2)}>
               <FormatBoldIcon fontSize="small" />
             </IconButton>
           </Tooltip>
-          <Tooltip title="Italic (Ctrl+I)">
-            <IconButton size="small" onClick={() => insertMarkdown('_', '_')}>
+          <Tooltip title={`Italic (${modKey}+I)`}>
+            <IconButton size="small" onClick={() => insertMarkdown('_', '_', 1)}>
               <FormatItalicIcon fontSize="small" />
             </IconButton>
           </Tooltip>
           <Tooltip title="Code">
-            <IconButton size="small" onClick={() => insertMarkdown('`', '`')}>
+            <IconButton size="small" onClick={() => insertMarkdown('`', '`', 1)}>
               <CodeIcon fontSize="small" />
             </IconButton>
           </Tooltip>
           <Tooltip title="Link">
-            <IconButton size="small" onClick={() => insertMarkdown('[', '](url)')}>
+            <IconButton size="small" onClick={() => insertMarkdown('[', '](url)', 1)}>
               <LinkIcon fontSize="small" />
             </IconButton>
           </Tooltip>
@@ -153,7 +164,7 @@ export function NoteEditor({
             </IconButton>
           </Tooltip>
           <Tooltip title="Image">
-            <IconButton size="small" onClick={() => insertMarkdown('![alt](', ')')}>
+            <IconButton size="small" onClick={() => insertMarkdown('![alt](https://example.com/image.jpg', ')')}>
               <ImageIcon fontSize="small" />
             </IconButton>
           </Tooltip>
@@ -167,7 +178,7 @@ export function NoteEditor({
               size="small" 
               variant="outlined"
             />
-            {isDirty && (
+            {hasUnsavedChanges && (
               <Chip 
                 label="Unsaved" 
                 size="small" 
@@ -175,11 +186,11 @@ export function NoteEditor({
                 variant="outlined"
               />
             )}
-            <Tooltip title="Save (Ctrl+S)">
+            <Tooltip title={`Save (${modKey}+S)`}>
               <IconButton 
                 size="small" 
                 onClick={handleManualSave}
-                color={isDirty ? 'primary' : 'default'}
+                color={hasUnsavedChanges ? 'primary' : 'default'}
               >
                 <SaveIcon fontSize="small" />
               </IconButton>
@@ -190,37 +201,10 @@ export function NoteEditor({
 
       {/* Editor Content Area */}
       <Box sx={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
-        {/* Edit Mode */}
-        {mode === 'edit' && (
-          <Box sx={{ flex: 1 }}>
-            <MarkdownEditor 
-              value={localContent}
-              onChange={handleContentChange}
-            />
-          </Box>
-        )}
-
-        {/* Split Mode */}
-        {mode === 'split' && (
-          <>
-            <Box sx={{ flex: 1, borderRight: `1px solid ${theme.palette.divider}` }}>
-              <MarkdownEditor 
-                value={localContent}
-                onChange={handleContentChange}
-              />
-            </Box>
-            <Box sx={{ flex: 1, overflow: 'auto' }}>
-              <MarkdownPreview content={localContent} />
-            </Box>
-          </>
-        )}
-
-        {/* Preview Mode */}
-        {mode === 'preview' && (
-          <Box sx={{ flex: 1, overflow: 'auto' }}>
-            <MarkdownPreview content={localContent} />
-          </Box>
-        )}
+        {/* MarkdownEditor handles all modes internally (edit/split/preview) */}
+        <Box sx={{ flex: 1 }}>
+          <MarkdownEditor />
+        </Box>
       </Box>
     </Box>
   );

@@ -24,7 +24,11 @@ import { Box, Paper, useTheme } from '@mui/material';
 import Editor, { Monaco } from '@monaco-editor/react';
 import type { editor } from 'monaco-editor';
 import { useEditorStore } from '@/lib/stores/editor.store';
+import { useAIStore } from '@/lib/stores/ai.store';
 import { EditorPreview } from './EditorPreview';
+import { AISelectionToolbar } from '@/components/ai/AISelectionToolbar';
+import { AIPreviewPanel } from '@/components/ai/AIPreviewPanel';
+import { AIInlineCompletion } from '@/components/ai/AIInlineCompletion';
 
 /**
  * Configure Monaco Editor for Markdown
@@ -123,6 +127,11 @@ export function MarkdownEditor() {
     setEditorInstance 
   } = useEditorStore();
 
+  const { 
+    openSelectionToolbar, 
+    closeSelectionToolbar 
+  } = useAIStore();
+
   /**
    * Handle Monaco editor mount
    */
@@ -145,13 +154,41 @@ export function MarkdownEditor() {
         const selection = e.selection;
         const model = editor.getModel();
         if (model) {
+          const selectedText = model.getValueInRange(selection);
           setSelection({
             startLine: selection.startLineNumber,
             startColumn: selection.startColumn,
             endLine: selection.endLineNumber,
             endColumn: selection.endColumn,
-            selectedText: model.getValueInRange(selection),
+            selectedText,
           });
+
+          // Show AI toolbar if text is selected (more than 3 characters)
+          if (selectedText.trim().length > 3) {
+            // Use Monaco's layout info to get proper position
+            const position = editor.getPosition();
+            if (position) {
+              // Get the DOM position of the selection start
+              const domNode = editor.getDomNode();
+              if (domNode) {
+                const editorRect = domNode.getBoundingClientRect();
+                const lineHeight = editor.getOption(monaco.editor.EditorOption.lineHeight);
+                const scrollTop = editor.getScrollTop();
+                
+                // Calculate position relative to viewport
+                const lineTop = (selection.startLineNumber - 1) * lineHeight - scrollTop;
+                const top = editorRect.top + lineTop - 48; // Position above selection with offset
+                const left = editorRect.left + 20; // Slight offset from left edge
+                
+                openSelectionToolbar(selectedText, {
+                  top: Math.max(top, editorRect.top + 10), // Ensure it's not above editor
+                  left: Math.max(left, editorRect.left + 10),
+                });
+              }
+            }
+          } else {
+            closeSelectionToolbar();
+          }
         }
       });
 
@@ -161,7 +198,7 @@ export function MarkdownEditor() {
       // Store editor instance for programmatic control
       setEditorInstance(editor);
     },
-    [theme.palette.mode, setSelection, setEditorInstance]
+    [theme.palette.mode, setSelection, setEditorInstance, openSelectionToolbar, closeSelectionToolbar]
   );
 
   /**
@@ -290,9 +327,72 @@ export function MarkdownEditor() {
         borderColor: 'divider',
         borderRadius: 1,
         overflow: 'hidden',
+        position: 'relative',
       }}
     >
       {renderEditor()}
+      
+      {/* AI Components - Non-intrusive overlays */}
+      <AISelectionToolbar 
+        onActionExecuted={() => {
+          // Close toolbar after action
+          closeSelectionToolbar();
+        }}
+      />
+      <AIPreviewPanel 
+        onAccept={(output, mode) => {
+          if (!editorRef.current) return;
+          
+          const selection = editorRef.current.getSelection();
+          if (!selection) return;
+
+          if (mode === 'replace') {
+            // Replace selected text
+            editorRef.current.executeEdits('', [{
+              range: selection,
+              text: output,
+              forceMoveMarkers: true,
+            }]);
+          } else {
+            // Insert below selection
+            const endPosition = selection.getEndPosition();
+            editorRef.current.executeEdits('', [{
+              range: {
+                startLineNumber: endPosition.lineNumber,
+                startColumn: endPosition.column,
+                endLineNumber: endPosition.lineNumber,
+                endColumn: endPosition.column,
+              },
+              text: '\n\n' + output,
+              forceMoveMarkers: true,
+            }]);
+          }
+          editorRef.current.focus();
+        }}
+        onCancel={() => {
+          editorRef.current?.focus();
+        }}
+      />
+      <AIInlineCompletion 
+        editorRef={editorRef}
+        onAccept={(text) => {
+          if (!editorRef.current) return;
+          const position = editorRef.current.getPosition();
+          if (!position) return;
+          
+          editorRef.current.executeEdits('', [{
+            range: {
+              startLineNumber: position.lineNumber,
+              startColumn: position.column,
+              endLineNumber: position.lineNumber,
+              endColumn: position.column,
+            },
+            text,
+            forceMoveMarkers: true,
+          }]);
+          editorRef.current.focus();
+        }}
+      />
     </Paper>
   );
 }

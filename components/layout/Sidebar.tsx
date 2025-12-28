@@ -20,6 +20,7 @@ import NoteIcon from '@mui/icons-material/Note';
 import FolderIcon from '@mui/icons-material/Folder';
 import LocalOfferIcon from '@mui/icons-material/LocalOffer';
 import AccountTreeIcon from '@mui/icons-material/AccountTree';
+import SmartToyIcon from '@mui/icons-material/SmartToy';
 import SettingsIcon from '@mui/icons-material/Settings';
 import PushPinIcon from '@mui/icons-material/PushPin';
 import AddIcon from '@mui/icons-material/Add';
@@ -32,12 +33,21 @@ interface SidebarProps {
   width: number;
 }
 
+interface MenuItem {
+  id: string;
+  label: string;
+  icon: typeof DashboardIcon;
+  path: string;
+  badge?: string;
+}
+
 const TOOLBAR_HEIGHT = 64;
 
-const menuItems = [
+const menuItems: MenuItem[] = [
   { id: 'dashboard', label: 'Dashboard', icon: DashboardIcon, path: '/dashboard' },
   { id: 'notes', label: 'All Notes', icon: NoteIcon, path: '/notes' },
   { id: 'graph', label: 'Knowledge Graph', icon: AccountTreeIcon, path: '/graph' },
+  { id: 'ai-demo', label: 'AI Assistant Demo', icon: SmartToyIcon, path: '/ai-demo', badge: 'NEW' },
 ];
 
 export function Sidebar({ open, onClose, width }: SidebarProps) {
@@ -86,6 +96,18 @@ export function Sidebar({ open, onClose, width }: SidebarProps) {
                   <Icon />
                 </ListItemIcon>
                 <ListItemText primary={item.label} />
+                {item.badge && (
+                  <Chip 
+                    label={item.badge} 
+                    size="small" 
+                    color="primary"
+                    sx={{ 
+                      height: 20, 
+                      fontSize: '0.65rem',
+                      fontWeight: 700,
+                    }} 
+                  />
+                )}
               </ListItemButton>
             </ListItem>
           );
